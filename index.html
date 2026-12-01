@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101722">
+  <meta name="description" content="میز تحلیل شطرنج، تحلیل زنده با Stockfish و مرور بازی‌های PGN">
+  <title>دیدبان | میز تحلیل شطرنج</title>
+  <link rel="icon" href="./pieces/wN.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-mark" viewBox="0 0 24 24"><path d="M5 19h14M7 16h10l1-2V9l-5-5v3L9 6l-4 5 2 2 4-2v2l-4 3Z"/><path d="M11 9h.01"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12m-4-4 4 4 4-4M4 16v4h16v-4"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m12 0h3M3 15h3m12 0h3"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 12h9m4 0h3M4 17h3m4 0h9"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+    <symbol id="i-first" viewBox="0 0 24 24"><path d="M6 5v14m12-13-6 6 6 6"/></symbol>
+    <symbol id="i-last" viewBox="0 0 24 24"><path d="M18 5v14M6 6l6 6-6 6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 6 10 6-10 6z" fill="currentColor" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="3"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="M8 20V4m-4 4 4-4 4 4m4-4v16m-4-4 4 4 4-4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v15h16M8 14l4-5 3 3 5-6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16M4 4h8v8H4zM12 12h8v8h-8z" fill="currentColor" fill-opacity=".2"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 8v8m0-4h5a5 5 0 0 0 5-5"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M10 10h.01m4 0h.01m3 0h.01M7 14h.01m3 0h4m3 0h.01"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="top-inner">
+      <a class="brand" href="./" aria-label="دیدبان شطرنج"><span class="brand-mark"><svg><use href="#i-mark"/></svg></span><span>دیدبان <span class="brand-sub">شطرنج</span></span></a>
+      <nav aria-label="مسیر صفحه"><span>ابزار شطرنج</span><svg><use href="#i-left"/></svg><span aria-current="page">میز تحلیل</span></nav>
+      <button class="icon-button top-settings" type="button" data-action="settings" title="تنظیمات تحلیل" aria-label="تنظیمات تحلیل"><svg><use href="#i-tune"/></svg></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="intro" aria-labelledby="page-title">
+      <div><h1 id="page-title">میز تحلیل شطرنج<span>.</span></h1><p>بازی را حرکت‌به‌حرکت بررسی کن و بهترین ادامه را پیدا کن.</p></div>
+      <div class="intro-actions">
+        <button class="button secondary" data-action="new"><svg><use href="#i-board"/></svg>تختهٔ جدید</button>
+        <button class="button primary" data-action="import"><svg><use href="#i-upload"/></svg>وارد کردن بازی</button>
+      </div>
+    </section>
+
+    <div class="layout">
+      <section class="board-card" aria-label="تختهٔ شطرنج">
+        <div class="player player-top" id="top-player"></div>
+        <div class="board-stage" dir="ltr">
+          <div class="eval" id="eval-bar" aria-label="نوار ارزیابی"><div class="eval-white" id="eval-fill"></div><span class="eval-number" id="eval-number">—</span></div>
+          <div class="board-wrap"><div class="board" id="board" role="group" aria-label="خانه‌های تختهٔ شطرنج"></div><svg id="arrows" class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg></div>
+        </div>
+        <div class="player player-bottom" id="bottom-player"></div>
+        <div class="board-toolbar">
+          <div class="board-tools" dir="ltr">
+            <button type="button" class="icon-button" data-action="flip" title="چرخاندن تخته" aria-label="چرخاندن تخته"><svg><use href="#i-flip"/></svg></button>
+            <button type="button" class="icon-button" data-action="copy" title="کپی FEN موقعیت" aria-label="کپی FEN موقعیت"><svg><use href="#i-copy"/></svg></button>
+          </div>
+          <div class="transport" dir="ltr" aria-label="پیمایش حرکت‌ها">
+            <button class="icon-button" data-action="first" title="اولین موقعیت (Home)" aria-label="اولین موقعیت"><svg><use href="#i-first"/></svg></button>
+            <button class="icon-button" data-action="prev" title="حرکت قبلی (←)" aria-label="حرکت قبلی"><svg><use href="#i-left"/></svg></button>
+            <button class="icon-button play" data-action="play" title="پخش حرکت‌ها" aria-label="پخش حرکت‌ها"><svg><use href="#i-play"/></svg></button>
+            <button class="icon-button" data-action="next" title="حرکت بعدی (→)" aria-label="حرکت بعدی"><svg><use href="#i-right"/></svg></button>
+            <button class="icon-button" data-action="last" title="آخرین موقعیت (End)" aria-label="آخرین موقعیت"><svg><use href="#i-last"/></svg></button>
+          </div>
+          <div id="ply-counter" class="ply-counter"></div>
+        </div>
+      </section>
+
+      <aside class="analysis" aria-label="پنل تحلیل بازی">
+        <section class="panel engine-panel" aria-labelledby="engine-title">
+          <div class="panel-head engine-head">
+            <div class="heading-with-icon"><span class="tile-icon"><svg><use href="#i-chip"/></svg></span><div><h2 id="engine-title">تحلیل زنده</h2><p class="engine-name" dir="ltr">Stockfish 18 <span>NNUE</span></p></div></div>
+            <button class="switch" id="engine-toggle" role="switch" aria-checked="true" aria-label="تحلیل زنده" data-action="engine"><span></span></button>
+          </div>
+          <div class="engine-meta"><span class="engine-status" id="engine-status" role="status">در حال آماده‌سازی موتور</span><span id="engine-depth">عمق —</span></div>
+          <div id="engine-lines" class="engine-lines"></div>
+        </section>
+
+        <section class="panel moves-panel" aria-labelledby="moves-title">
+          <div class="panel-head"><div><h2 id="moves-title">حرکت‌های بازی</h2><p id="game-name" class="game-name">بازی نمونه</p></div><button type="button" class="icon-button outlined" title="دریافت PGN خط فعال" aria-label="دریافت PGN خط فعال" data-action="export"><svg><use href="#i-download"/></svg></button></div>
+          <div class="moves-columns" dir="ltr"><span>#</span><span><i class="side-dot white-dot"></i>سفید</span><span><i class="side-dot black-dot"></i>سیاه</span></div>
+          <div class="moves-list" id="moves-list" dir="ltr"></div>
+          <div class="branches" id="branches" hidden></div>
+        </section>
+
+        <section class="panel review-panel" aria-labelledby="review-title">
+          <div class="panel-head"><div class="heading-with-icon"><span class="tile-icon graph-tile"><svg><use href="#i-chart"/></svg></span><div><h2 id="review-title">نمودار ارزیابی</h2><p id="review-status" role="status">ارزیابی موقعیت‌ها در طول بازی</p></div></div><button class="button review-button" data-action="review">مرور کامل</button></div>
+          <div class="chart-wrap" dir="ltr"><div class="chart-labels" aria-hidden="true"><span>+5</span><span>0</span><span>−5</span></div><svg id="chart" viewBox="0 0 400 75" preserveAspectRatio="none" role="img" aria-label="نمودار ارزیابی به سود سفید یا سیاه"><path class="chart-grid" d="M0 6H400M0 37.5H400M0 69H400"/></svg><p class="chart-empty" id="chart-empty">با مرور کامل، نمودار بازی ترسیم می‌شود.</p></div>
+          <div id="move-grade" class="move-grade" hidden></div>
+        </section>
+      </aside>
+    </div>
+    <footer class="footer"><span><svg><use href="#i-keyboard"/></svg>پیمایش با کلیدهای جهت‌دار</span><a href="./licenses.html">منابع و مجوزها</a></footer>
+  </main>
+
+  <dialog id="import-dialog" dir="rtl" aria-labelledby="import-title">
+    <form id="import-form">
+      <div class="dialog-head"><h2 id="import-title">وارد کردن بازی</h2><button class="icon-button" type="button" data-action="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button></div>
+      <label for="import-text">متن PGN یا موقعیت FEN</label>
+      <textarea id="import-text" dir="ltr" rows="7" placeholder="1. e4 e5 2. Nf3 Nc6 *" spellcheck="false"></textarea>
+      <p class="form-error" id="import-error" role="alert" hidden></p>
+      <div class="dialog-actions"><label class="button secondary file-button"><svg><use href="#i-upload"/></svg>انتخاب فایل<input id="import-file" type="file" accept=".pgn,.fen,.txt"></label><button class="button secondary" data-action="sample" type="button">بازی نمونه</button><button type="submit" class="button primary">باز کردن روی تخته</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" dir="rtl" aria-labelledby="settings-title">
+    <div class="dialog-head"><h2 id="settings-title">تنظیمات تحلیل</h2><button class="icon-button" type="button" data-action="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button></div>
+    <label class="setting" for="depth-setting">عمق تحلیل زنده<select id="depth-setting"><option value="12">۱۲</option><option value="15">۱۵</option><option value="18">۱۸</option><option value="20">۲۰</option></select></label>
+    <label class="setting" for="lines-setting">تعداد ادامه‌های پیشنهادی<select id="lines-setting"><option value="1">۱</option><option value="2">۲</option><option value="3">۳</option><option value="4">۴</option><option value="5">۵</option></select></label>
+    <label class="setting" for="arrow-setting">فلش بهترین حرکت<input id="arrow-setting" type="checkbox"></label>
+    <label class="setting" for="bar-setting">نوار ارزیابی<input id="bar-setting" type="checkbox"></label>
+  </dialog>
+
+  <dialog id="promotion-dialog" dir="rtl" aria-labelledby="promotion-title">
+    <div class="dialog-head"><h2 id="promotion-title">ترفیع پیاده</h2><button class="icon-button" type="button" data-action="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button></div>
+    <div class="promotion-options" id="promotion-options"></div>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
