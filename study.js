@@ -106,7 +106,7 @@ export function parseEngineLine(message, turn) {
 
 export function scoreLabel(score) {
   if (!score) return '—';
-  if (score.mate != null) return `${score.mate < 0 || Object.is(score.mate, -0) ? '−' : '+'}M${Math.abs(score.mate)}`;
+  if (score.mate != null) return `${mateWinner(score) === 'b' ? '−' : '+'}M${Math.abs(score.mate)}`;
   return `${score.cp < 0 ? '−' : score.cp > 0 ? '+' : ''}${(Math.abs(score.cp) / 100).toFixed(2)}`;
 }
 
@@ -125,8 +125,14 @@ export function terminalScore(game, node) {
   return null;
 }
 
+export function mateWinner(score) {
+  const mate = score.mate;
+  if (mate == null) return null;
+  return mate < 0 || Object.is(mate, -0) ? 'b' : 'w';
+}
+
 export function whiteShare(score) {
-  if (score.mate != null) return score.mate < 0 || Object.is(score.mate, -0) ? 0 : 1;
+  if (score.mate != null) return mateWinner(score) === 'w' ? 1 : 0;
   return 1 / (1 + Math.exp(-score.cp / 240));
 }
 
@@ -142,15 +148,28 @@ export function classifyMove(before, after, color, best) {
   return { key, loss, ...grades[key] };
 }
 
-export function prettyLine(fen, pv, limit = 6) {
-  const game = new Chess(fen);
-  const moves = [];
-  for (const coordinates of pv.slice(0, limit)) {
-    try {
-      const number = game.moveNumber();
-      const move = game.move({ from: coordinates.slice(0, 2), to: coordinates.slice(2, 4), promotion: coordinates[4] });
-      moves.push(`${move.color === 'w' ? `${number}. ` : moves.length ? '' : `${number}… `}${move.san}`);
-    } catch { break; }
+export function reviewGrade(node, scores) {
+  if (!node.move) return null;
+  const before = scores.get(node.parent);
+  const after = scores.get(node);
+  if (!before || !after) return null;
+  return classifyMove(before, after, node.move.color, before.pv[0] === uci(node.move));
+}
+
+export function summarizeReview(line, scores) {
+  const counter = () => ({ evaluated: 0, totalAccuracy: 0, counts: Object.fromEntries(Object.keys(grades).map(key => [key, 0])) });
+  const players = { w: counter(), b: counter() };
+  for (const node of line) {
+    const grade = reviewGrade(node, scores);
+    if (!grade) continue;
+    const side = players[node.move.color];
+    side.evaluated++;
+    side.counts[grade.key]++;
+    side.totalAccuracy += grade.key === 'best' ? 1 : (1 - grade.loss) ** 3;
   }
-  return moves.join(' ');
+  const average = ({ counts, evaluated, totalAccuracy }) => ({ counts, evaluated, accuracy: evaluated ? totalAccuracy / evaluated : null });
+  return {
+    w: average(players.w), b: average(players.b),
+    evaluated: players.w.evaluated + players.b.evaluated, total: Math.max(0, line.length - 1),
+  };
 }

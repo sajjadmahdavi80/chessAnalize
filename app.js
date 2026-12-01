@@ -1,9 +1,12 @@
-import { Study, SAMPLE, classifyMove, prettyLine, scoreLabel, terminalScore, uci, whiteShare } from './study.js';
+import { Study, SAMPLE, grades, reviewGrade, scoreLabel, summarizeReview, terminalScore, uci, whiteShare } from './study.js';
 import { Engine, positionCommand } from './engine.js';
+import { findChesscomPgn, parseChesscomGameUrl, recentArchiveCount } from './chesscom.js';
+import { annotateMistake, annotateVariation, pieceNames } from './coach.js';
 
 const $ = id => document.getElementById(id);
 const fa = new Intl.NumberFormat('fa-IR', { useGrouping: false });
-const pieceNames = { k: 'شاه', q: 'وزیر', r: 'رخ', b: 'فیل', n: 'اسب', p: 'پیاده' };
+const percent = new Intl.NumberFormat('fa-IR', { style: 'percent', maximumFractionDigits: 1 });
+const sides = { w: { header: 'White', label: 'سفید' }, b: { header: 'Black', label: 'سیاه' } };
 const svgNS = 'http://www.w3.org/2000/svg';
 const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const action = name => document.querySelector(`[data-action="${name}"]`);
@@ -18,10 +21,18 @@ let playback = null;
 let liveEngine = null;
 let liveToken = 0;
 let liveLines = [];
+const liveNotes = new Map();
+const reviewNotes = new WeakMap();
+const mistakeNotes = new WeakMap();
 let review = null;
 let reviewDepth = new WeakMap();
 let dragFrom = null;
 let toastTimer;
+let importMode = 'link';
+let importRequest = null;
+let chesscomUsername = '';
+const usernameStorageKey = 'didban.chesscom.username';
+try { chesscomUsername = localStorage.getItem(usernameStorageKey) || ''; } catch {}
 const settings = { enabled: true, depth: 15, lines: 3, arrows: true, bar: true };
 
 function make(tag, className = '', content = '') {
@@ -45,15 +56,18 @@ function pieceImage(color, type) {
   return image;
 }
 
+function playerName(color) {
+  const { header, label } = sides[color];
+  const name = study.headers[header];
+  return name && name !== '?' ? name : label;
+}
+
 function player(element, color, onTurn) {
-  const side = color === 'w' ? 'White' : 'Black';
-  const fallback = color === 'w' ? 'سفید' : 'سیاه';
-  const name = study.headers[side];
-  const rating = study.headers[`${side}Elo`];
+  const rating = study.headers[`${sides[color].header}Elo`];
   const avatar = make('span', `player-avatar${color === 'b' ? ' dark' : ''}`);
   avatar.append(pieceImage(color, 'k'));
   const copy = make('span', 'player-copy');
-  const label = make('span', 'player-name', name && name !== '?' ? name : fallback);
+  const label = make('span', 'player-name', playerName(color));
   label.dir = 'auto';
   copy.append(label);
   if (rating && rating !== '?') copy.append(make('span', 'player-rating', rating));
@@ -141,13 +155,6 @@ function drawEval() {
   bar.setAttribute('aria-label', `ارزیابی موقعیت ${scoreLabel(score)}`);
 }
 
-function gradeFor(node) {
-  const before = scores.get(node.parent);
-  const after = scores.get(node);
-  if (!before || !after) return null;
-  return classifyMove(before, after, node.move.color, before.pv[0] === uci(node.move));
-}
-
 function drawMoves(keepVisible = false) {
   const list = $('moves-list');
   const scroll = list.scrollTop;
@@ -170,7 +177,7 @@ function drawMoves(keepVisible = false) {
     button.classList.toggle('selected', start);
     if (start) button.setAttribute('aria-current', 'step');
     button.append(pieceImage(color, piece), make('span', 'san', san));
-    const grade = gradeFor(node);
+    const grade = reviewGrade(node, scores);
     if (grade) {
       const mark = make('span', `move-mark ${grade.key}`, grade.mark);
       mark.title = grade.label;
@@ -244,21 +251,116 @@ function drawChart() {
   }
   const current = points[study.current.ply];
   if (current) chart.append(svg('path', { d: `M${current[0]} 1V74`, class: 'chart-cursor dynamic' }), svg('circle', { cx: current[0], cy: current[1], r: 3.5, class: 'chart-dot dynamic' }));
-  const grade = gradeFor(study.current);
+  drawMoveReview();
+  drawReviewSummary();
+}
+
+function drawReviewSummary() {
+  const summary = summarizeReview(study.line, scores);
+  $('review-summary').hidden = !summary.evaluated;
+  if (!summary.evaluated) return;
+  const coverage = $('summary-coverage');
+  coverage.hidden = summary.evaluated === summary.total;
+  coverage.textContent = `${fa.format(summary.evaluated)} از ${fa.format(summary.total)} نیم‌حرکت بررسی شده`;
+
+  for (const [color, id] of [['w', 'summary-white'], ['b', 'summary-black']]) {
+    const name = playerName(color);
+    const label = sides[color].label;
+    const display = make('span', 'summary-player');
+    const dot = make('i', `side-dot ${color === 'w' ? 'white-dot' : 'black-dot'}`);
+    dot.setAttribute('aria-hidden', 'true');
+    const text = make('bdi', '', name);
+    text.dir = 'auto';
+    display.append(dot, text);
+    const header = $(id);
+    header.title = name === label ? label : `${name} (${label})`;
+    header.setAttribute('aria-label', header.title);
+    header.replaceChildren(display);
+  }
+
+  const rows = document.createDocumentFragment();
+  const accuracy = make('tr', 'summary-accuracy');
+  const title = make('th', '', 'دقت');
+  title.scope = 'row';
+  accuracy.append(title);
+  for (const side of [summary.w, summary.b]) accuracy.append(make('td', '', side.accuracy == null ? '—' : percent.format(side.accuracy)));
+  rows.append(accuracy);
+  for (const [key, { label, mark }] of Object.entries(grades)) {
+    const row = make('tr');
+    const heading = make('th');
+    heading.scope = 'row';
+    const category = make('span', 'summary-category');
+    const glyph = make('span', `move-mark ${key}`, mark);
+    glyph.setAttribute('aria-hidden', 'true');
+    category.append(glyph, make('span', '', label));
+    heading.append(category);
+    row.append(heading, make('td', '', fa.format(summary.w.counts[key])), make('td', '', fa.format(summary.b.counts[key])));
+    rows.append(row);
+  }
+  $('summary-stats').replaceChildren(rows);
+}
+
+function notationSpan(san) {
+  const element = make('bdi', 'review-notation', san);
+  element.dir = 'ltr';
+  return element;
+}
+
+function renderMistake(node, before, after) {
+  const cached = mistakeNotes.get(after);
+  const note = cached?.before === before ? cached.note : annotateMistake(node.move, before, after);
+  if (cached?.note !== note) mistakeNotes.set(after, { before, note });
+
+  const panel = make('section', 'mistake-note');
+  const evaluation = make('div', 'mistake-evaluation');
+  evaluation.title = 'امتیاز مثبت به سود سفید است.';
+  for (const [label, score] of [['قبل از حرکت', before], ['بعد از حرکت', after]]) {
+    const item = make('span');
+    item.append(make('span', '', label), notationSpan(scoreLabel(score)));
+    evaluation.append(item);
+  }
+  panel.append(make('h3', '', 'چرا این حرکت ضعیف بود؟'), make('p', '', note.reason), evaluation);
+  if (!note.reply) return panel;
+
+  const response = make('div', 'review-detail-line mistake-response');
+  response.append(make('strong', '', 'بهترین پاسخ حریف'), notationSpan(note.reply.san));
+  const continuation = make('bdi', 'mistake-notation', note.reply.notation);
+  continuation.dir = 'ltr';
+  const button = make('button', 'mistake-open', 'دیدن پاسخ روی تخته');
+  button.type = 'button';
+  button.addEventListener('click', () => openVariation(after.pv));
+  panel.append(response, make('p', '', note.reply.explanation), continuation);
+  const actualReply = study.line[node.ply + 1]?.move;
+  if (actualReply) {
+    const played = make('div', 'review-detail-line mistake-actual');
+    if (uci(actualReply) === after.pv[0]) played.textContent = 'در خط فعلی هم حریف همین پاسخ را می‌دهد.';
+    else played.append(make('span', '', 'پاسخ حریف در خط فعلی'), notationSpan(actualReply.san));
+    panel.append(played);
+  }
+  panel.append(button);
+  return panel;
+}
+
+function drawMoveReview() {
+  const node = study.current;
+  const grade = reviewGrade(node, scores);
   const element = $('move-grade');
   element.hidden = !grade;
-  if (grade) {
-    const before = scores.get(study.current.parent);
-    const best = prettyLine(study.current.parent.fen, before.pv, 1);
-    const badge = make('span', `move-mark ${grade.key}`, grade.mark);
-    const description = make('strong', '', grade.label);
-    element.replaceChildren(badge, description);
-    if (best && grade.key !== 'best') {
-      const notation = make('bdi', '', best);
-      notation.dir = 'ltr';
-      element.append(make('span', '', 'بهترین ادامه'), notation);
-    }
+  if (!grade) return;
+  const before = scores.get(node.parent);
+  if (!reviewNotes.has(before)) reviewNotes.set(before, annotateVariation(node.parent.fen, before.pv));
+  const recommendation = reviewNotes.get(before);
+  const played = make('div', 'review-detail-line');
+  played.append(make('span', `move-mark ${grade.key}`, grade.mark), make('strong', '', grade.label), make('span', 'review-played', 'حرکت بازی'), notationSpan(node.move.san));
+  element.replaceChildren(played);
+  if (['inaccuracy', 'mistake', 'blunder'].includes(grade.key)) element.append(renderMistake(node, before, scores.get(node)));
+  if (!recommendation) return;
+  if (grade.key !== 'best') {
+    const suggested = make('div', 'review-detail-line review-suggestion');
+    suggested.append(make('strong', '', 'پیشنهاد Stockfish'), notationSpan(recommendation.san));
+    element.append(suggested);
   }
+  element.append(make('p', 'review-explanation', recommendation.explanation));
 }
 
 function drawControls() {
@@ -288,13 +390,24 @@ function drawEngine(message) {
   const fragment = document.createDocumentFragment();
   for (const line of liveLines) {
     if (!line.pv.length) continue;
+    const key = line.pv.slice(0, 6).join(' ');
+    if (!liveNotes.has(key)) liveNotes.set(key, annotateVariation(study.current.fen, line.pv));
+    const note = liveNotes.get(key);
+    if (!note) continue;
     const button = make('button', 'line');
     button.type = 'button';
     button.dataset.rank = line.rank;
     button.title = 'باز کردن این ادامه روی تخته';
     const symbol = make('span');
     symbol.innerHTML = icon('branch');
-    button.append(make('strong', '', scoreLabel(line)), make('span', 'notation', prettyLine(study.current.fen, line.pv)), symbol);
+    const copy = make('span', 'line-copy');
+    const headline = make('span', 'line-headline');
+    headline.append(make('span', 'notation', note.notation));
+    if (line.rank === 1) headline.append(make('span', 'line-best', 'پیشنهاد اول'));
+    const explanation = make('span', 'line-explanation', note.explanation);
+    explanation.dir = 'rtl';
+    copy.append(headline, explanation);
+    button.append(make('strong', '', scoreLabel(line)), copy, symbol);
     fragment.append(button);
   }
   if (!fragment.childNodes.length) fragment.append(make('div', 'line-placeholder', message || 'در انتظار ادامه‌های پیشنهادی…'));
@@ -308,6 +421,7 @@ function drawEngine(message) {
 async function updateEngine() {
   const token = ++liveToken;
   liveLines = [];
+  liveNotes.clear();
   if (!settings.enabled) {
     liveEngine?.cancel();
     status('موتور خاموش است');
@@ -511,20 +625,23 @@ function selectSquare(square) {
 }
 
 function variation(rank) {
-  const line = liveLines.find(item => item.rank === rank);
-  if (!line) return;
-  const origin = study.current;
-  let node = origin;
+  openVariation(liveLines.find(item => item.rank === rank)?.pv);
+}
+
+function openVariation(pv) {
+  if (!pv?.length) return;
+  let node = study.current;
   const game = study.game();
   let first = null;
-  for (const move of line.pv.slice(0, 6)) {
+  for (const move of pv.slice(0, 6)) {
     try { node = study.append(node, game.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] })); }
     catch { break; }
     first ??= node;
   }
   if (!first) return;
-  invalidateReview();
+  const previousLine = study.line;
   study.select(node);
+  if (study.line !== previousLine) invalidateReview();
   go(first);
 }
 
@@ -540,15 +657,114 @@ function exportGame() {
 
 async function copyFen() {
   try { await navigator.clipboard.writeText(study.current.fen); toast('موقعیت FEN کپی شد.'); }
-  catch { $('import-text').value = study.current.fen; $('import-dialog').showModal(); $('import-text').select(); }
+  catch { openImport('pgn', study.current.fen); $('import-text').select(); }
+}
+
+function setImportBusy(busy) {
+  $('import-link-fields').disabled = busy;
+  $('import-submit').disabled = busy;
+  $('import-progress').hidden = !busy;
+}
+
+function cancelChesscomImport() {
+  importRequest?.abort();
+  importRequest = null;
+  setImportBusy(false);
+}
+
+function setImportMode(mode) {
+  cancelChesscomImport();
+  importMode = mode;
+  const isLink = mode === 'link';
+  $('import-link-fields').hidden = !isLink;
+  $('import-pgn-fields').hidden = isLink;
+  $('import-file-button').hidden = isLink;
+  $('import-error').hidden = true;
+  action('import-link').setAttribute('aria-pressed', isLink);
+  action('import-pgn').setAttribute('aria-pressed', !isLink);
+  $('import-submit').textContent = isLink ? 'دریافت و باز کردن بازی' : 'باز کردن روی تخته';
+}
+
+function openImport(mode = 'link', value = '') {
+  $('chesscom-url').value = '';
+  $('chesscom-user').value = chesscomUsername;
+  $('forget-chesscom-user').hidden = !chesscomUsername;
+  $('chesscom-month').value = '';
+  $('import-text').value = value;
+  setImportMode(mode);
+  $('import-dialog').showModal();
+  $(mode === 'link' ? 'chesscom-url' : 'import-text').focus();
+}
+
+function showImportError(message) {
+  $('import-error').textContent = message;
+  $('import-error').hidden = false;
+}
+
+function openImportedGame(next, reviewImmediately = false) {
+  cancelChesscomImport();
+  $('import-dialog').close();
+  loadStudy(next);
+  toast('بازی روی تخته باز شد.');
+  if (reviewImmediately) void startReview();
+}
+
+async function importChesscomGame() {
+  const username = $('chesscom-user').value.trim();
+  const month = $('chesscom-month').value;
+  const request = new AbortController();
+  const messages = {
+    'invalid-link': 'لینک مستقیم یک بازی زنده یا روزانهٔ Chess.com را وارد کن.',
+    'invalid-user': 'نام کاربری یکی از بازیکنان را وارد کن.',
+    'invalid-month': 'ماه میلادی پایان بازی را بررسی کن.',
+    'unknown-user': 'آرشیوی برای این نام کاربری پیدا نشد. املای نام را بررسی کن.',
+    'rate-limit': 'Chess.com درخواست‌های زیادی دریافت کرده است. کمی بعد دوباره امتحان کن.',
+    'unavailable': 'ارتباط با آرشیو Chess.com برقرار نشد. دوباره امتحان کن یا فایل بازی را وارد کن.',
+    'unsupported': 'این لینک به گونه‌ای از شطرنج اشاره دارد که تخته پشتیبانی نمی‌کند.',
+    'missing-pgn': 'حرکت‌های این بازی هنوز در آرشیو Chess.com در دسترس نیستند.',
+    'not-found': month ? 'بازی در ماه انتخابی پیدا نشد. نام بازیکن و ماه پایان بازی را بررسی کن.' : `بازی در ${fa.format(recentArchiveCount)} آرشیو ماهانهٔ اخیر پیدا نشد. نام بازیکن را بررسی کن یا ماه پایان بازی را وارد کن.`,
+  };
+  try {
+    const game = parseChesscomGameUrl($('chesscom-url').value);
+    importRequest = request;
+    $('import-progress').textContent = 'در حال دریافت فهرست آرشیوها…';
+    setImportBusy(true);
+    const pgn = await findChesscomPgn(game, username, {
+      month, signal: request.signal,
+      onProgress: (index, total) => { $('import-progress').textContent = `در حال بررسی آرشیو ${fa.format(index)} از ${fa.format(total)}…`; },
+    });
+    if (importRequest !== request || !$('import-dialog').open) return;
+    const next = Study.from(pgn);
+    chesscomUsername = username;
+    try { localStorage.setItem(usernameStorageKey, username); } catch {}
+    openImportedGame(next, true);
+  } catch (error) {
+    if (request.signal.aborted || !$('import-dialog').open) return;
+    showImportError(messages[error.code] || 'حرکت‌های دریافت‌شده از Chess.com قابل خواندن نیستند.');
+  } finally {
+    if (importRequest === request) cancelChesscomImport();
+  }
 }
 
 const handlers = {
-  import: () => { $('import-text').value = ''; $('import-error').hidden = true; $('import-dialog').showModal(); },
+  import: () => openImport(),
+  'import-link': () => setImportMode('link'),
+  'import-pgn': () => setImportMode('pgn'),
+  'forget-chesscom-user': () => {
+    chesscomUsername = '';
+    try { localStorage.removeItem(usernameStorageKey); } catch {}
+    $('chesscom-user').value = '';
+    $('forget-chesscom-user').hidden = true;
+    $('chesscom-user').focus();
+  },
   new: () => loadStudy(new Study()),
-  sample: () => { $('import-dialog').close(); loadStudy(Study.from(SAMPLE), true); },
+  sample: () => { cancelChesscomImport(); $('import-dialog').close(); loadStudy(Study.from(SAMPLE), true); },
   settings: () => $('settings-dialog').showModal(),
-  close: target => target.closest('dialog').close(),
+  close: target => {
+    const dialog = target.closest('dialog');
+    if (dialog === $('import-dialog')) cancelChesscomImport();
+    dialog.close();
+  },
   flip: () => { flipped = !flipped; drawBoard(); drawEval(); },
   copy: copyFen,
   export: exportGame,
@@ -614,17 +830,16 @@ $('chart').addEventListener('click', event => {
 
 $('import-form').addEventListener('submit', event => {
   event.preventDefault();
+  if (importRequest) return;
+  $('import-error').hidden = true;
+  if (importMode === 'link') { void importChesscomGame(); return; }
   try {
-    const input = $('import-text').value;
-    const next = Study.from(input);
-    $('import-dialog').close();
-    loadStudy(next);
-    toast('بازی روی تخته باز شد.');
+    openImportedGame(Study.from($('import-text').value));
   } catch {
-    $('import-error').textContent = 'متن بازی معتبر نیست. قالب PGN یا FEN را بررسی کن.';
-    $('import-error').hidden = false;
+    showImportError('متن بازی معتبر نیست. قالب PGN یا FEN را بررسی کن.');
   }
 });
+$('import-dialog').addEventListener('cancel', cancelChesscomImport);
 $('import-file').addEventListener('change', async event => {
   const file = event.target.files[0];
   if (!file) return;
@@ -633,8 +848,7 @@ $('import-file').addEventListener('change', async event => {
     $('import-text').value = await file.text();
     $('import-error').hidden = true;
   } catch {
-    $('import-error').textContent = 'فایل قابل خواندن نیست یا بیش از ۲ مگابایت است.';
-    $('import-error').hidden = false;
+    showImportError('فایل قابل خواندن نیست یا بیش از ۲ مگابایت است.');
   } finally { event.target.value = ''; }
 });
 $('promotion-dialog').addEventListener('close', () => { pendingPromotion = null; });

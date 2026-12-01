@@ -80,7 +80,7 @@
             <button class="switch" id="engine-toggle" role="switch" aria-checked="true" aria-label="تحلیل زنده" data-action="engine"><span></span></button>
           </div>
           <div class="engine-meta"><span class="engine-status" id="engine-status" role="status">در حال آماده‌سازی موتور</span><span id="engine-depth">عمق —</span></div>
-          <div id="engine-lines" class="engine-lines"></div>
+          <div id="engine-lines" class="engine-lines" role="group" aria-label="ادامه‌های پیشنهادی و توضیح حرکت‌ها"></div>
         </section>
 
         <section class="panel moves-panel" aria-labelledby="moves-title">
@@ -94,6 +94,14 @@
           <div class="panel-head"><div class="heading-with-icon"><span class="tile-icon graph-tile"><svg><use href="#i-chart"/></svg></span><div><h2 id="review-title">نمودار ارزیابی</h2><p id="review-status" role="status">ارزیابی موقعیت‌ها در طول بازی</p></div></div><button class="button review-button" data-action="review">مرور کامل</button></div>
           <div class="chart-wrap" dir="ltr"><div class="chart-labels" aria-hidden="true"><span>+5</span><span>0</span><span>−5</span></div><svg id="chart" viewBox="0 0 400 75" preserveAspectRatio="none" role="img" aria-label="نمودار ارزیابی به سود سفید یا سیاه"><path class="chart-grid" d="M0 6H400M0 37.5H400M0 69H400"/></svg><p class="chart-empty" id="chart-empty">با مرور کامل، نمودار بازی ترسیم می‌شود.</p></div>
           <div id="move-grade" class="move-grade" hidden></div>
+          <section class="review-summary" id="review-summary" aria-labelledby="summary-title" hidden>
+            <div class="summary-head"><h3 id="summary-title">خلاصهٔ تحلیل</h3><span id="summary-coverage" hidden></span></div>
+            <table class="summary-table" aria-labelledby="summary-title">
+              <thead><tr><th scope="col">دسته‌بندی</th><th scope="col" id="summary-white"></th><th scope="col" id="summary-black"></th></tr></thead>
+              <tbody id="summary-stats"></tbody>
+            </table>
+            <p class="summary-note">دقت از میانگین امتیاز حرکت‌ها بر اساس افت ارزیابی Stockfish به دست می‌آید.</p>
+          </section>
         </section>
       </aside>
     </div>
@@ -103,10 +111,26 @@
   <dialog id="import-dialog" dir="rtl" aria-labelledby="import-title">
     <form id="import-form">
       <div class="dialog-head"><h2 id="import-title">وارد کردن بازی</h2><button class="icon-button" type="button" data-action="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button></div>
-      <label for="import-text">متن PGN یا موقعیت FEN</label>
-      <textarea id="import-text" dir="ltr" rows="7" placeholder="1. e4 e5 2. Nf3 Nc6 *" spellcheck="false"></textarea>
+      <div class="import-modes" role="group" aria-label="روش ورود بازی">
+        <button type="button" data-action="import-link" aria-pressed="true" aria-controls="import-link-fields">لینک Chess.com</button>
+        <button type="button" data-action="import-pgn" aria-pressed="false" aria-controls="import-pgn-fields">متن یا فایل PGN / FEN</button>
+      </div>
+      <fieldset id="import-link-fields" class="link-fields">
+        <label for="chesscom-url">لینک بازی تمام‌شده</label>
+        <input id="chesscom-url" dir="ltr" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.chess.com/game/live/…">
+        <div class="archive-fields">
+          <div><label for="chesscom-user">نام کاربری یکی از بازیکنان</label><input id="chesscom-user" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="25" placeholder="نام کاربری Chess.com"></div>
+          <div><label for="chesscom-month">ماه پایان بازی <small>(اختیاری)</small></label><input id="chesscom-month" dir="ltr" type="month"></div>
+        </div>
+        <p class="import-note">نام کاربری در این مرورگر ذخیره می‌شود. برای بازی‌های قدیمی‌تر، ماه میلادی پایان بازی را وارد کن. <button id="forget-chesscom-user" class="text-button" type="button" data-action="forget-chesscom-user" hidden>پاک کردن نام ذخیره‌شده</button></p>
+      </fieldset>
+      <div id="import-pgn-fields" hidden>
+        <label for="import-text">متن PGN یا موقعیت FEN</label>
+        <textarea id="import-text" dir="ltr" rows="7" placeholder="1. e4 e5 2. Nf3 Nc6 *" spellcheck="false"></textarea>
+      </div>
+      <p class="import-progress" id="import-progress" role="status" hidden></p>
       <p class="form-error" id="import-error" role="alert" hidden></p>
-      <div class="dialog-actions"><label class="button secondary file-button"><svg><use href="#i-upload"/></svg>انتخاب فایل<input id="import-file" type="file" accept=".pgn,.fen,.txt"></label><button class="button secondary" data-action="sample" type="button">بازی نمونه</button><button type="submit" class="button primary">باز کردن روی تخته</button></div>
+      <div class="dialog-actions"><label id="import-file-button" class="button secondary file-button" hidden><svg><use href="#i-upload"/></svg>انتخاب فایل<input id="import-file" type="file" accept=".pgn,.fen,.txt"></label><button class="button secondary" data-action="sample" type="button">بازی نمونه</button><button id="import-submit" type="submit" class="button primary">دریافت و باز کردن بازی</button></div>
     </form>
   </dialog>
 
