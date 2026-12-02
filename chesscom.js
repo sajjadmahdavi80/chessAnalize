@@ -45,7 +45,14 @@ async function readArchive(url, fetchArchive, signal) {
   }
 }
 
-export async function findChesscomPgn(game, username, { month, signal, onProgress, fetchArchive = fetch } = {}) {
+function officialAccuracy(accuracies) {
+  const score = value => Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+  const w = score(accuracies?.white);
+  const b = score(accuracies?.black);
+  return w == null && b == null ? null : { w, b };
+}
+
+export async function findChesscomGame(game, username, { month, signal, onProgress, fetchArchive = fetch } = {}) {
   const player = username.trim().toLowerCase();
   if (!/^[a-z0-9_-]{1,25}$/.test(player)) throw importError('invalid-user');
   if (month && !monthFormat.test(month)) throw importError('invalid-month');
@@ -73,7 +80,7 @@ export async function findChesscomPgn(game, username, { month, signal, onProgres
       if (!key || key.id !== game.id || key.type !== game.type) continue;
       if (record.rules && record.rules !== 'chess') throw importError('unsupported');
       if (typeof record.pgn !== 'string' || !record.pgn.trim()) throw importError('missing-pgn');
-      return record.pgn;
+      return { pgn: record.pgn, accuracy: officialAccuracy(record.accuracies) };
     }
   }
   throw importError('not-found');

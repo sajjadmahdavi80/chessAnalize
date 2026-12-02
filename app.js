@@ -1,18 +1,21 @@
 import { Study, SAMPLE, grades, reviewGrade, scoreLabel, summarizeReview, terminalScore, uci, whiteShare } from './study.js';
 import { Engine, positionCommand } from './engine.js';
-import { findChesscomPgn, parseChesscomGameUrl, recentArchiveCount } from './chesscom.js';
+import { findChesscomGame, parseChesscomGameUrl, recentArchiveCount } from './chesscom.js';
 import { annotateMistake, annotateVariation, pieceNames } from './coach.js';
 
 const $ = id => document.getElementById(id);
 const fa = new Intl.NumberFormat('fa-IR', { useGrouping: false });
 const percent = new Intl.NumberFormat('fa-IR', { style: 'percent', maximumFractionDigits: 1 });
+const officialPercent = new Intl.NumberFormat('fa-IR', { style: 'percent', maximumFractionDigits: 2 });
 const sides = { w: { header: 'White', label: 'سفید' }, b: { header: 'Black', label: 'سیاه' } };
+const targetReviewDepth = 16;
 const svgNS = 'http://www.w3.org/2000/svg';
 const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const action = name => document.querySelector(`[data-action="${name}"]`);
 
 let study = Study.from(SAMPLE);
 let sampleLoaded = true;
+let archivedAccuracy = null;
 let scores = new Map();
 let flipped = false;
 let selected = null;
@@ -257,8 +260,9 @@ function drawChart() {
 
 function drawReviewSummary() {
   const summary = summarizeReview(study.line, scores);
-  $('review-summary').hidden = !summary.evaluated;
-  if (!summary.evaluated) return;
+  const official = study.line.at(-1) === study.recordedEnd ? archivedAccuracy : null;
+  $('review-summary').hidden = !summary.evaluated && !official;
+  if (!summary.evaluated && !official) return;
   const coverage = $('summary-coverage');
   coverage.hidden = summary.evaluated === summary.total;
   coverage.textContent = `${fa.format(summary.evaluated)} از ${fa.format(summary.total)} نیم‌حرکت بررسی شده`;
@@ -279,13 +283,19 @@ function drawReviewSummary() {
   }
 
   const rows = document.createDocumentFragment();
-  const accuracy = make('tr', 'summary-accuracy');
-  const title = make('th', '', 'دقت');
-  title.scope = 'row';
-  accuracy.append(title);
-  for (const side of [summary.w, summary.b]) accuracy.append(make('td', '', side.accuracy == null ? '—' : percent.format(side.accuracy)));
-  rows.append(accuracy);
+  const addAccuracy = (label, values, format) => {
+    const accuracy = make('tr', 'summary-accuracy');
+    const title = make('th', '', label);
+    title.scope = 'row';
+    accuracy.append(title);
+    for (const value of values) accuracy.append(make('td', '', value == null ? '—' : format(value)));
+    rows.append(accuracy);
+  };
+  if (official) addAccuracy('دقت Chess.com', [official.w, official.b], value => officialPercent.format(value / 100));
+  const showEstimate = summary.evaluated > 0 && (official?.w == null || official?.b == null);
+  if (showEstimate) addAccuracy('دقت برآوردی', [summary.w.accuracy, summary.b.accuracy], value => percent.format(value));
   for (const [key, { label, mark }] of Object.entries(grades)) {
+    if (!summary.evaluated) break;
     const row = make('tr');
     const heading = make('th');
     heading.scope = 'row';
@@ -298,6 +308,10 @@ function drawReviewSummary() {
     rows.append(row);
   }
   $('summary-stats').replaceChildren(rows);
+  const note = $('summary-note');
+  note.textContent = official
+    ? 'دقت Chess.com از آرشیو همان بازی می‌آید. برآورد و شمار حرکت‌ها را Stockfish محاسبه می‌کند.'
+    : 'دقت برآوردی از مرور Stockfish به دست می‌آید و به لحظه‌های تعیین‌کننده وزن بیشتری می‌دهد.';
 }
 
 function notationSpan(san) {
@@ -531,14 +545,17 @@ async function startReview() {
     for (const [index, node] of line.entries()) {
       if (review !== task) return;
       $('review-status').textContent = `در حال ارزیابی ${fa.format(index + 1)} از ${fa.format(line.length)} موقعیت`;
-      if ((reviewDepth.get(node) || 0) >= 11) continue;
+      const previousDepth = reviewDepth.get(node) || 0;
+      if (previousDepth >= targetReviewDepth) continue;
       const game = currentStudy.game(node);
       const terminal = terminalScore(game, node);
-      const result = terminal || (await engine.search(positionCommand(currentStudy, node), game.turn(), { depth: 11, duration: 1300 }))?.[0];
+      const result = terminal || (await engine.search(positionCommand(currentStudy, node), game.turn(), { depth: targetReviewDepth, duration: 1600 }))?.[0];
       if (review !== task) return;
       if (!result) throw new Error('Review result missing');
+      const depth = terminal ? targetReviewDepth : result.depth;
+      if (depth < previousDepth) continue;
       scores.set(node, result);
-      reviewDepth.set(node, terminal ? 11 : result.depth);
+      reviewDepth.set(node, depth);
       if (index % 2 === 0 || node === study.current) {
         drawChart(); drawMoves(); drawEval();
       }
@@ -565,11 +582,12 @@ function loadSampleScores() {
   }).catch(() => {});
 }
 
-function loadStudy(next, isSample = false) {
+function loadStudy(next, { isSample = false, accuracy = null } = {}) {
   stopReview();
   stopPlayback();
   study = next;
   sampleLoaded = isSample;
+  archivedAccuracy = accuracy;
   scores = new Map();
   reviewDepth = new WeakMap();
   selected = null;
@@ -701,10 +719,10 @@ function showImportError(message) {
   $('import-error').hidden = false;
 }
 
-function openImportedGame(next, reviewImmediately = false) {
+function openImportedGame(next, { reviewImmediately = false, accuracy = null } = {}) {
   cancelChesscomImport();
   $('import-dialog').close();
-  loadStudy(next);
+  loadStudy(next, { accuracy });
   toast('بازی روی تخته باز شد.');
   if (reviewImmediately) void startReview();
 }
@@ -729,7 +747,7 @@ async function importChesscomGame() {
     importRequest = request;
     $('import-progress').textContent = 'در حال دریافت فهرست آرشیوها…';
     setImportBusy(true);
-    const pgn = await findChesscomPgn(game, username, {
+    const { pgn, accuracy } = await findChesscomGame(game, username, {
       month, signal: request.signal,
       onProgress: (index, total) => { $('import-progress').textContent = `در حال بررسی آرشیو ${fa.format(index)} از ${fa.format(total)}…`; },
     });
@@ -737,7 +755,7 @@ async function importChesscomGame() {
     const next = Study.from(pgn);
     chesscomUsername = username;
     try { localStorage.setItem(usernameStorageKey, username); } catch {}
-    openImportedGame(next, true);
+    openImportedGame(next, { reviewImmediately: true, accuracy });
   } catch (error) {
     if (request.signal.aborted || !$('import-dialog').open) return;
     showImportError(messages[error.code] || 'حرکت‌های دریافت‌شده از Chess.com قابل خواندن نیستند.');
@@ -758,7 +776,7 @@ const handlers = {
     $('chesscom-user').focus();
   },
   new: () => loadStudy(new Study()),
-  sample: () => { cancelChesscomImport(); $('import-dialog').close(); loadStudy(Study.from(SAMPLE), true); },
+  sample: () => { cancelChesscomImport(); $('import-dialog').close(); loadStudy(Study.from(SAMPLE), { isSample: true }); },
   settings: () => $('settings-dialog').showModal(),
   close: target => {
     const dialog = target.closest('dialog');

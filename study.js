@@ -156,20 +156,45 @@ export function reviewGrade(node, scores) {
   return classifyMove(before, after, node.move.color, before.pv[0] === uci(node.move));
 }
 
+// The public Lichess move-accuracy curve reduces the weight of an already decided position.
+function accuracyChance(score) {
+  if (!score) return null;
+  if (score.mate != null) return mateWinner(score) === 'w' ? 100 : 0;
+  return 100 / (1 + Math.exp(-0.00368208 * score.cp));
+}
+
+function volatility(chances, ply, width) {
+  const start = Math.max(0, Math.min(ply - Math.floor(width / 2), chances.length - width));
+  const known = chances.slice(start, start + width).filter(value => value != null);
+  const mean = known.reduce((sum, value) => sum + value, 0) / known.length;
+  const variance = known.reduce((sum, value) => sum + (value - mean) ** 2, 0) / known.length;
+  return Math.min(12, Math.max(0.5, Math.sqrt(variance)));
+}
+
 export function summarizeReview(line, scores) {
-  const counter = () => ({ evaluated: 0, totalAccuracy: 0, counts: Object.fromEntries(Object.keys(grades).map(key => [key, 0])) });
+  const total = Math.max(0, line.length - 1);
+  const chances = line.map(node => accuracyChance(scores.get(node)));
+  const width = Math.min(8, Math.max(2, Math.floor(total / 10)));
+  const counter = () => ({ evaluated: 0, weighted: 0, weights: 0, inverse: 0, counts: Object.fromEntries(Object.keys(grades).map(key => [key, 0])) });
   const players = { w: counter(), b: counter() };
-  for (const node of line) {
+  for (const [ply, node] of line.entries()) {
     const grade = reviewGrade(node, scores);
     if (!grade) continue;
     const side = players[node.move.color];
+    const change = (chances[ply - 1] - chances[ply]) * (node.move.color === 'w' ? 1 : -1);
+    const accuracy = grade.key === 'best' || change <= 0 ? 1 : Math.max(0, (103.1668 * Math.exp(-0.04354 * change) - 3.1669) / 100);
+    const weight = volatility(chances, ply, width);
     side.evaluated++;
     side.counts[grade.key]++;
-    side.totalAccuracy += grade.key === 'best' ? 1 : (1 - grade.loss) ** 3;
+    side.weights += weight;
+    side.weighted += accuracy * weight;
+    side.inverse += 1 / accuracy;
   }
-  const average = ({ counts, evaluated, totalAccuracy }) => ({ counts, evaluated, accuracy: evaluated ? totalAccuracy / evaluated : null });
+  const average = ({ counts, evaluated, weighted, weights, inverse }) => ({
+    counts, evaluated, accuracy: evaluated ? (weighted / weights + evaluated / inverse) / 2 : null,
+  });
   return {
     w: average(players.w), b: average(players.b),
-    evaluated: players.w.evaluated + players.b.evaluated, total: Math.max(0, line.length - 1),
+    evaluated: players.w.evaluated + players.b.evaluated, total,
   };
 }
