@@ -91,7 +91,7 @@
         </section>
 
         <section class="panel review-panel" aria-labelledby="review-title">
-          <div class="panel-head"><div class="heading-with-icon"><span class="tile-icon graph-tile"><svg><use href="#i-chart"/></svg></span><div><h2 id="review-title">نمودار ارزیابی</h2><p id="review-status" role="status">ارزیابی موقعیت‌ها در طول بازی</p></div></div><button class="button review-button" data-action="review">مرور کامل</button></div>
+          <div class="panel-head"><div class="heading-with-icon"><span class="tile-icon graph-tile"><svg><use href="#i-chart"/></svg></span><div><h2 id="review-title">نمودار ارزیابی</h2><p id="review-status" role="status">ارزیابی موقعیت‌ها در طول بازی</p><p id="review-depth" title="کمترین و بیشترین عمق جست‌وجوی Stockfish در موقعیت‌های خط فعال" hidden></p></div></div><button class="button review-button" data-action="review">مرور کامل</button></div>
           <div class="chart-wrap" dir="ltr"><div class="chart-labels" aria-hidden="true"><span>+5</span><span>0</span><span>−5</span></div><svg id="chart" viewBox="0 0 400 75" preserveAspectRatio="none" role="img" aria-label="نمودار ارزیابی به سود سفید یا سیاه"><path class="chart-grid" d="M0 6H400M0 37.5H400M0 69H400"/></svg><p class="chart-empty" id="chart-empty">با مرور کامل، نمودار بازی ترسیم می‌شود.</p></div>
           <div id="move-grade" class="move-grade" hidden></div>
           <section class="review-summary" id="review-summary" aria-labelledby="summary-title" hidden>
@@ -137,6 +137,7 @@
   <dialog id="settings-dialog" dir="rtl" aria-labelledby="settings-title">
     <div class="dialog-head"><h2 id="settings-title">تنظیمات تحلیل</h2><button class="icon-button" type="button" data-action="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button></div>
     <label class="setting" for="depth-setting">عمق تحلیل زنده<select id="depth-setting"><option value="12">۱۲</option><option value="15">۱۵</option><option value="18">۱۸</option><option value="20">۲۰</option></select></label>
+    <label class="setting" for="review-depth-setting">عمق مرور کامل<select id="review-depth-setting"><option value="18">۱۸ (سریع‌تر)</option><option value="22" selected>۲۲ (پیش‌فرض)</option><option value="24">۲۴ (عمیق‌تر)</option></select></label>
     <label class="setting" for="lines-setting">تعداد ادامه‌های پیشنهادی<select id="lines-setting"><option value="1">۱</option><option value="2">۲</option><option value="3">۳</option><option value="4">۴</option><option value="5">۵</option></select></label>
     <label class="setting" for="arrow-setting">فلش بهترین حرکت<input id="arrow-setting" type="checkbox"></label>
     <label class="setting" for="bar-setting">نوار ارزیابی<input id="bar-setting" type="checkbox"></label>

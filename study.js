@@ -177,7 +177,14 @@ export function summarizeReview(line, scores) {
   const width = Math.min(8, Math.max(2, Math.floor(total / 10)));
   const counter = () => ({ evaluated: 0, weighted: 0, weights: 0, inverse: 0, counts: Object.fromEntries(Object.keys(grades).map(key => [key, 0])) });
   const players = { w: counter(), b: counter() };
+  let minDepth = Infinity;
+  let maxDepth = 0;
   for (const [ply, node] of line.entries()) {
+    const depth = scores.get(node)?.depth;
+    if (depth > 0) {
+      minDepth = Math.min(minDepth, depth);
+      maxDepth = Math.max(maxDepth, depth);
+    }
     const grade = reviewGrade(node, scores);
     if (!grade) continue;
     const side = players[node.move.color];
@@ -196,5 +203,6 @@ export function summarizeReview(line, scores) {
   return {
     w: average(players.w), b: average(players.b),
     evaluated: players.w.evaluated + players.b.evaluated, total,
+    depth: maxDepth ? { min: minDepth, max: maxDepth } : null,
   };
 }

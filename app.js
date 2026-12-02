@@ -8,7 +8,7 @@ const fa = new Intl.NumberFormat('fa-IR', { useGrouping: false });
 const percent = new Intl.NumberFormat('fa-IR', { style: 'percent', maximumFractionDigits: 1 });
 const officialPercent = new Intl.NumberFormat('fa-IR', { style: 'percent', maximumFractionDigits: 2 });
 const sides = { w: { header: 'White', label: 'سفید' }, b: { header: 'Black', label: 'سیاه' } };
-const targetReviewDepth = 16;
+const reviewBudgets = { 18: 2500, 22: 6000, 24: 12000 };
 const svgNS = 'http://www.w3.org/2000/svg';
 const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const action = name => document.querySelector(`[data-action="${name}"]`);
@@ -28,7 +28,6 @@ const liveNotes = new Map();
 const reviewNotes = new WeakMap();
 const mistakeNotes = new WeakMap();
 let review = null;
-let reviewDepth = new WeakMap();
 let dragFrom = null;
 let toastTimer;
 let importMode = 'link';
@@ -36,7 +35,7 @@ let importRequest = null;
 let chesscomUsername = '';
 const usernameStorageKey = 'didban.chesscom.username';
 try { chesscomUsername = localStorage.getItem(usernameStorageKey) || ''; } catch {}
-const settings = { enabled: true, depth: 15, lines: 3, arrows: true, bar: true };
+const settings = { enabled: true, depth: 15, reviewDepth: 22, lines: 3, arrows: true, bar: true };
 
 function make(tag, className = '', content = '') {
   const element = document.createElement(tag);
@@ -260,6 +259,13 @@ function drawChart() {
 
 function drawReviewSummary() {
   const summary = summarizeReview(study.line, scores);
+  const achieved = $('review-depth');
+  achieved.hidden = !summary.depth;
+  if (summary.depth) {
+    const { min, max } = summary.depth;
+    const range = min === max ? fa.format(max) : `${fa.format(min)} تا ${fa.format(max)}`;
+    achieved.textContent = `عمق واقعی مرور ${range}`;
+  }
   const official = study.line.at(-1) === study.recordedEnd ? archivedAccuracy : null;
   $('review-summary').hidden = !summary.evaluated && !official;
   if (!summary.evaluated && !official) return;
@@ -538,24 +544,26 @@ async function startReview() {
   try { engine = new Engine(); } catch { $('review-status').textContent = 'موتور در دسترس نیست'; return; }
   const currentStudy = study;
   const line = [...study.line];
+  const target = settings.reviewDepth;
+  const duration = reviewBudgets[target];
   const task = { engine };
   review = task;
   drawControls();
   try {
     for (const [index, node] of line.entries()) {
       if (review !== task) return;
-      $('review-status').textContent = `در حال ارزیابی ${fa.format(index + 1)} از ${fa.format(line.length)} موقعیت`;
-      const previousDepth = reviewDepth.get(node) || 0;
-      if (previousDepth >= targetReviewDepth) continue;
+      $('review-status').textContent = `ارزیابی ${fa.format(index + 1)} از ${fa.format(line.length)} موقعیت تا عمق ${fa.format(target)}`;
+      const previous = scores.get(node);
+      const previousDepth = previous?.depth ?? 0;
+      if (previous?.terminal || previousDepth >= target) continue;
       const game = currentStudy.game(node);
       const terminal = terminalScore(game, node);
-      const result = terminal || (await engine.search(positionCommand(currentStudy, node), game.turn(), { depth: targetReviewDepth, duration: 1600 }))?.[0];
+      const result = terminal ? { ...terminal, terminal: true }
+        : (await engine.search(positionCommand(currentStudy, node), game.turn(), { depth: target, duration }))?.[0];
       if (review !== task) return;
       if (!result) throw new Error('Review result missing');
-      const depth = terminal ? targetReviewDepth : result.depth;
-      if (depth < previousDepth) continue;
+      if (!result.terminal && result.depth < previousDepth) continue;
       scores.set(node, result);
-      reviewDepth.set(node, depth);
       if (index % 2 === 0 || node === study.current) {
         drawChart(); drawMoves(); drawEval();
       }
@@ -576,7 +584,7 @@ function loadSampleScores() {
     if (sample !== study || !Array.isArray(evaluations)) return;
     for (const [index, node] of nodes.entries()) {
       if (!evaluations[index]) break;
-      if (!scores.has(node)) { scores.set(node, evaluations[index]); reviewDepth.set(node, 11); }
+      if (!scores.has(node)) scores.set(node, { ...evaluations[index], depth: 11 });
     }
     drawMoves(); drawChart(); drawEval();
   }).catch(() => {});
@@ -589,7 +597,6 @@ function loadStudy(next, { isSample = false, accuracy = null } = {}) {
   sampleLoaded = isSample;
   archivedAccuracy = accuracy;
   scores = new Map();
-  reviewDepth = new WeakMap();
   selected = null;
   flipped = false;
   $('review-status').textContent = 'ارزیابی موقعیت‌ها در طول بازی';
@@ -881,6 +888,9 @@ for (const [id, key] of Object.entries({ 'depth-setting': 'depth', 'lines-settin
     else void updateEngine();
   });
 }
+
+$('review-depth-setting').value = settings.reviewDepth;
+$('review-depth-setting').addEventListener('change', event => { settings.reviewDepth = Number(event.target.value); });
 
 study.select(study.line[13]);
 repaint(true);
