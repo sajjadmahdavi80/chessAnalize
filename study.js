@@ -1,4 +1,5 @@
 import { Chess, DEFAULT_POSITION } from './vendor/chess.js';
+import { detectBrilliant } from './brilliant.js';
 
 export const SAMPLE = `[Event "Italian Game"]
 [White "سفید"]
@@ -17,6 +18,7 @@ export class Study {
     this.root = { fen, parent: null, children: [], move: null, ply: 0 };
     this.current = this.root;
     this.line = [this.root];
+    this.branchHistory = [];
     this.recordedEnd = null;
   }
 
@@ -47,16 +49,42 @@ export class Study {
 
   select(node) {
     if (!node) return;
-    if (!this.line.includes(node) || this.line.at(-1).children.length) {
+    if (!this.line.includes(node)) {
       const history = this.path(node);
-      let end = node;
+      const divergence = history.findIndex((entry, index) => entry !== this.line[index]);
+      const previous = this.branchHistory.findLastIndex(entry => node.ply > entry.origin.ply && entry.line[node.ply] === node);
+      if (previous >= 0) {
+        this.line = this.branchHistory[previous].line;
+        this.branchHistory.length = previous;
+      } else {
+        if (divergence > 0 && divergence < this.line.length) {
+          this.branchHistory.push({ origin: history[divergence - 1], line: this.line });
+        }
+        this.line = history;
+      }
+    }
+    let end = this.line.at(-1);
+    if (end.children.length) {
+      const extended = [...this.line];
       while (end.children[0]) {
         end = end.children[0];
-        history.push(end);
+        extended.push(end);
       }
-      this.line = history;
+      this.line = extended;
     }
     this.current = node;
+  }
+
+  get branchOrigin() {
+    return this.branchHistory.at(-1)?.origin ?? null;
+  }
+
+  returnToBranchOrigin() {
+    const branch = this.branchHistory.pop();
+    if (!branch) return null;
+    this.line = branch.line;
+    this.current = branch.origin;
+    return this.current;
   }
 
   path(node = this.current) {
@@ -137,6 +165,7 @@ export function whiteShare(score) {
 }
 
 export const grades = {
+  brilliant: { label: 'درخشان', mark: '!!' },
   best: { label: 'بهترین', mark: '★' }, good: { label: 'خوب', mark: '✓' },
   inaccuracy: { label: 'بی‌دقتی', mark: '?!' }, mistake: { label: 'اشتباه', mark: '?' },
   blunder: { label: 'اشتباه بزرگ', mark: '??' },
@@ -148,12 +177,22 @@ export function classifyMove(before, after, color, best) {
   return { key, loss, ...grades[key] };
 }
 
+const brilliantReview = new WeakMap();
+
 export function reviewGrade(node, scores) {
   if (!node.move) return null;
   const before = scores.get(node.parent);
   const after = scores.get(node);
   if (!before || !after) return null;
-  return classifyMove(before, after, node.move.color, before.pv[0] === uci(node.move));
+  const best = before.pv[0] === uci(node.move);
+  const grade = classifyMove(before, after, node.move.color, best);
+  if (grade.key !== 'best' && grade.key !== 'good') return grade;
+  const cached = brilliantReview.get(node);
+  if (cached?.before === before && cached.after === after) return cached.grade;
+  const sacrifice = detectBrilliant(node.move, before, after, grade.loss);
+  const result = sacrifice ? { ...grades.brilliant, key: 'brilliant', loss: grade.loss, best, sacrifice } : grade;
+  brilliantReview.set(node, { before, after, grade: result });
+  return result;
 }
 
 // The public Lichess move-accuracy curve reduces the weight of an already decided position.
@@ -189,7 +228,7 @@ export function summarizeReview(line, scores) {
     if (!grade) continue;
     const side = players[node.move.color];
     const change = (chances[ply - 1] - chances[ply]) * (node.move.color === 'w' ? 1 : -1);
-    const accuracy = grade.key === 'best' || change <= 0 ? 1 : Math.max(0, (103.1668 * Math.exp(-0.04354 * change) - 3.1669) / 100);
+    const accuracy = grade.key === 'best' || grade.best || change <= 0 ? 1 : Math.max(0, (103.1668 * Math.exp(-0.04354 * change) - 3.1669) / 100);
     const weight = volatility(chances, ply, width);
     side.evaluated++;
     side.counts[grade.key]++;

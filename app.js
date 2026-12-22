@@ -24,6 +24,7 @@ let playback = null;
 let liveEngine = null;
 let liveToken = 0;
 let liveLines = [];
+let liveDepthTimer = null;
 const liveNotes = new Map();
 const reviewNotes = new WeakMap();
 const mistakeNotes = new WeakMap();
@@ -221,6 +222,14 @@ function drawMoves(keepVisible = false) {
 
   const title = study.headers.Event;
   $('game-name').textContent = sampleLoaded ? 'بازی ایتالیایی • نمونه' : title && title !== '?' ? title : 'خط فعال';
+  const origin = study.branchOrigin;
+  $('branch-origin').hidden = !origin;
+  if (origin) {
+    const position = $('branch-origin-move');
+    const move = origin.move;
+    position.dir = move ? 'ltr' : 'rtl';
+    position.textContent = move ? `${move.before.split(' ').at(-1)}${move.color === 'w' ? '.' : '…'} ${move.san}` : 'موقعیت شروع';
+  }
 }
 
 function drawChart() {
@@ -374,8 +383,15 @@ function drawMoveReview() {
   played.append(make('span', `move-mark ${grade.key}`, grade.mark), make('strong', '', grade.label), make('span', 'review-played', 'حرکت بازی'), notationSpan(node.move.san));
   element.replaceChildren(played);
   if (['inaccuracy', 'mistake', 'blunder'].includes(grade.key)) element.append(renderMistake(node, before, scores.get(node)));
+  if (grade.sacrifice) {
+    const { piece, square } = grade.sacrifice;
+    const reason = make('p', 'review-explanation brilliant-explanation');
+    reason.append(document.createTextNode(`در ادامهٔ Stockfish، حریف ${pieceNames[piece]} را در `), notationSpan(square),
+      document.createTextNode(' می‌گیرد و قربانی‌کننده جبران کافی دارد.'));
+    element.append(reason);
+  }
   if (!recommendation) return;
-  if (grade.key !== 'best') {
+  if (grade.key !== 'best' && !grade.best) {
     const suggested = make('div', 'review-detail-line review-suggestion');
     suggested.append(make('strong', '', 'پیشنهاد Stockfish'), notationSpan(recommendation.san));
     element.append(suggested);
@@ -433,15 +449,19 @@ function drawEngine(message) {
   if (!fragment.childNodes.length) fragment.append(make('div', 'line-placeholder', message || 'در انتظار ادامه‌های پیشنهادی…'));
   rows.replaceChildren(fragment);
   if (focus) rows.querySelector(`[data-rank="${focus}"]`)?.focus({ preventScroll: true });
-  $('engine-depth').textContent = `عمق ${liveLines[0]?.depth ? fa.format(liveLines[0].depth) : '—'}`;
+  $('engine-depth').textContent = `عمق واقعی ${liveLines[0]?.depth ? fa.format(liveLines[0].depth) : '—'}`;
   drawEval();
   drawArrow();
 }
 
-async function updateEngine() {
+async function updateEngine({ preserveLines = false } = {}) {
+  clearTimeout(liveDepthTimer);
+  liveDepthTimer = null;
   const token = ++liveToken;
-  liveLines = [];
-  liveNotes.clear();
+  if (!preserveLines || !settings.enabled) {
+    liveLines = [];
+    liveNotes.clear();
+  }
   if (!settings.enabled) {
     liveEngine?.cancel();
     status('موتور خاموش است');
@@ -466,8 +486,10 @@ async function updateEngine() {
   };
   try {
     if (!liveEngine?.worker) liveEngine = new Engine();
+    const depth = settings.depth;
+    const duration = 6500 + 2000 * Math.max(0, depth - 20);
     const result = await liveEngine.search(positionCommand(study, study.current), game.turn(), {
-      depth: settings.depth, lines: settings.lines, duration: 6500, onUpdate: accept,
+      depth, lines: settings.lines, duration, onUpdate: accept,
     });
     if (token !== liveToken || !result) return;
     accept(result);
@@ -783,6 +805,12 @@ const handlers = {
     $('chesscom-user').focus();
   },
   new: () => loadStudy(new Study()),
+  'return-branch': () => {
+    const origin = study.returnToBranchOrigin();
+    if (!origin) return;
+    invalidateReview();
+    go(origin);
+  },
   sample: () => { cancelChesscomImport(); $('import-dialog').close(); loadStudy(Study.from(SAMPLE), { isSample: true }); },
   settings: () => $('settings-dialog').showModal(),
   close: target => {
@@ -830,6 +858,7 @@ document.addEventListener('dragend', () => { dragFrom = null; });
 
 document.addEventListener('keydown', event => {
   if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) return;
+  if (event.target.matches?.('input, select, textarea, [contenteditable]')) return;
   const key = event.key;
   const arrows = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -8, ArrowDown: 8 };
   if (event.target.dataset.square && key in arrows) {
@@ -878,7 +907,7 @@ $('import-file').addEventListener('change', async event => {
 });
 $('promotion-dialog').addEventListener('close', () => { pendingPromotion = null; });
 
-for (const [id, key] of Object.entries({ 'depth-setting': 'depth', 'lines-setting': 'lines', 'arrow-setting': 'arrows', 'bar-setting': 'bar' })) {
+for (const [id, key] of Object.entries({ 'lines-setting': 'lines', 'arrow-setting': 'arrows', 'bar-setting': 'bar' })) {
   const field = $(id);
   if (field.type === 'checkbox') field.checked = settings[key];
   else field.value = settings[key];
@@ -888,6 +917,27 @@ for (const [id, key] of Object.entries({ 'depth-setting': 'depth', 'lines-settin
     else void updateEngine();
   });
 }
+
+const liveDepthRange = $('live-depth-range');
+const liveDepthSetting = $('depth-setting');
+function showLiveDepthTarget() {
+  const label = fa.format(settings.depth);
+  liveDepthRange.value = settings.depth;
+  liveDepthSetting.value = settings.depth;
+  liveDepthRange.setAttribute('aria-valuetext', label);
+  $('live-depth-value').value = label;
+}
+function setLiveDepth(event) {
+  const depth = Number(event.target.value);
+  if (depth === settings.depth) return;
+  settings.depth = depth;
+  showLiveDepthTarget();
+  clearTimeout(liveDepthTimer);
+  liveDepthTimer = setTimeout(() => { void updateEngine({ preserveLines: true }); }, 140);
+}
+showLiveDepthTarget();
+liveDepthRange.addEventListener('input', setLiveDepth);
+liveDepthSetting.addEventListener('change', setLiveDepth);
 
 $('review-depth-setting').value = settings.reviewDepth;
 $('review-depth-setting').addEventListener('change', event => { settings.reviewDepth = Number(event.target.value); });

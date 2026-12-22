@@ -80,11 +80,17 @@
             <button class="switch" id="engine-toggle" role="switch" aria-checked="true" aria-label="تحلیل زنده" data-action="engine"><span></span></button>
           </div>
           <div class="engine-meta"><span class="engine-status" id="engine-status" role="status">در حال آماده‌سازی موتور</span><span id="engine-depth">عمق —</span></div>
+          <div class="live-depth-control">
+            <label for="live-depth-range">عمق هدف</label>
+            <input id="live-depth-range" type="range" min="15" max="24" step="1" value="15" dir="ltr">
+            <output id="live-depth-value" for="live-depth-range">۱۵</output>
+          </div>
           <div id="engine-lines" class="engine-lines" role="group" aria-label="ادامه‌های پیشنهادی و توضیح حرکت‌ها"></div>
         </section>
 
         <section class="panel moves-panel" aria-labelledby="moves-title">
           <div class="panel-head"><div><h2 id="moves-title">حرکت‌های بازی</h2><p id="game-name" class="game-name">بازی نمونه</p></div><button type="button" class="icon-button outlined" title="دریافت PGN خط فعال" aria-label="دریافت PGN خط فعال" data-action="export"><svg><use href="#i-download"/></svg></button></div>
+          <div class="branch-origin" id="branch-origin" hidden><button type="button" class="branch-button branch-return" data-action="return-branch"><svg aria-hidden="true"><use href="#i-branch"/></svg>بازگشت به نقطهٔ انشعاب</button><bdi id="branch-origin-move"></bdi></div>
           <div class="moves-columns" dir="ltr"><span>#</span><span><i class="side-dot white-dot"></i>سفید</span><span><i class="side-dot black-dot"></i>سیاه</span></div>
           <div class="moves-list" id="moves-list" dir="ltr"></div>
           <div class="branches" id="branches" hidden></div>
@@ -136,7 +142,7 @@
 
   <dialog id="settings-dialog" dir="rtl" aria-labelledby="settings-title">
     <div class="dialog-head"><h2 id="settings-title">تنظیمات تحلیل</h2><button class="icon-button" type="button" data-action="close" aria-label="بستن"><svg><use href="#i-close"/></svg></button></div>
-    <label class="setting" for="depth-setting">عمق تحلیل زنده<select id="depth-setting"><option value="12">۱۲</option><option value="15">۱۵</option><option value="18">۱۸</option><option value="20">۲۰</option></select></label>
+    <label class="setting" for="depth-setting">عمق تحلیل زنده<select id="depth-setting"><option value="15">۱۵</option><option value="16">۱۶</option><option value="17">۱۷</option><option value="18">۱۸</option><option value="19">۱۹</option><option value="20">۲۰</option><option value="21">۲۱</option><option value="22">۲۲</option><option value="23">۲۳</option><option value="24">۲۴</option></select></label>
     <label class="setting" for="review-depth-setting">عمق مرور کامل<select id="review-depth-setting"><option value="18">۱۸ (سریع‌تر)</option><option value="22" selected>۲۲ (پیش‌فرض)</option><option value="24">۲۴ (عمیق‌تر)</option></select></label>
     <label class="setting" for="lines-setting">تعداد ادامه‌های پیشنهادی<select id="lines-setting"><option value="1">۱</option><option value="2">۲</option><option value="3">۳</option><option value="4">۴</option><option value="5">۵</option></select></label>
     <label class="setting" for="arrow-setting">فلش بهترین حرکت<input id="arrow-setting" type="checkbox"></label>
